@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: item stat weights
+## Notes: SixtySim stat weights in item tooltips for WoW Forever.
+## Version: 1.3.0
+## SavedVariablesPerCharacter: ItemStatWeightsCharacter
+Weights.lua
+WeightsCleave.lua
+Menu.lua
+ItemStatWeights.lua
