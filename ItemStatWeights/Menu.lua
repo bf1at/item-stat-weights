@@ -347,7 +347,7 @@ local icon = button:CreateTexture(nil, "ARTWORK")
 button.icon = icon
 icon:SetSize(17, 17)
 icon:SetPoint("TOPLEFT", 7, -6)
-icon:SetTexture("Interface\\Icons\\Spell_Holy_AuraOfLight")
+icon:SetTexture("Interface\\AddOns\\ItemStatWeights\\Icon")
 icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 local border = button:CreateTexture(nil, "OVERLAY")
 button.border = border
