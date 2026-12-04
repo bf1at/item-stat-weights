@@ -16,7 +16,7 @@ On first login with a new character profile, choose a specialization from the ca
 
 - Type **`/isw`** to open Settings. Click the profile button at the top to pick a specialization, boss count, and duration. The minimap button's right-click menu offers the same choices.
 - Built-in profiles cover the nine Forever classes, with **one boss or three bosses** and **1, 2, or 3 minutes**. Paladins can choose Retribution or Classic Retribution. The selected profile stays active when you change talents.
-- Settings let you choose white or yellow score text, inline or bottom placement, and zero, one, or two decimal places. You can hide the minimap button and still use `/isw`. **Shift + left-drag** moves the button around the minimap when it is on the map itself.
+- Tooltip defaults are yellow score text, inline placement, and whole numbers. Settings let you choose white or yellow, inline or bottom placement, and zero, one, or two decimal places. You can hide the minimap button and still use `/isw`. **Shift + left-drag** moves the button around the minimap when it is on the map itself.
 
 - Protection Paladin, Protection Warrior, and Feral Tank also let you choose **Threat**, **Mitigation**, or **Balanced** before picking the fight. These modes use SixtySim's corresponding tank benchmarks.
 - The minimap menu prefers opening submenus to the left where there is room.
@@ -31,7 +31,7 @@ Open **`/isw` → Add custom weights**, name the profile, enter weights per stat
 
 The bundled presets use [SixtySim's WoW Forever level 60 guides](https://sixtysim.com/guides/) and their pre-raid benchmarks published on November 28, 2026. The addon uses the matching Alliance or Horde table. Read the [SixtySim methodology](https://sixtysim.com/method/) for the assumptions behind the benchmarks. This project is independent of SixtySim and Blizzard.
 
-Scores are weighted sums of item stats available to the addon. The colored number in parentheses compares the item with equipped gear. For rings and trinkets, it shows the better of the two possible swaps. Scores do not simulate procs, on-use abilities, set bonuses, or the rest of your loadout. Compare scores using the same profile.
+Scores are weighted sums of item stats available to the addon. Weapon scores include base swing speed where the active preset has a corresponding SixtySim weight. The colored number in parentheses compares the item with equipped gear. For rings and trinkets, it shows the better of the two possible swaps. Scores do not simulate procs, on-use abilities, set bonuses, or the rest of your loadout. Compare scores using the same profile.
 
 ## Hit and expertise caps
 
@@ -51,6 +51,11 @@ One spot check used [SixtySim's Horde Classic Retribution setup](https://sixtysi
 | 9% hit | 973.2 |
 
 The observed **7% to 8%** gain corresponds to about **29.6 Strength per +1 percentage point of hit**, compared with the previous estimate of **6.11** for this profile. The **8% to 9%** gain corresponds to about **3.6 Strength**, close to SixtySim's **3.05** given the trial's noise. The addon uses the measured pre-cap value for the Horde Classic Retribution, single-boss, three-minute profile. Other pre-cap values still use estimates where separate measurements are unavailable.
+
+## Planned scoring improvements
+
+- Compare one-hand weapons that can go in either hand against both slots when dual wielding. Score the off-hand option with the off-hand DPS weight and show the slot used for the comparison.
+- Validate base ranged weapon speed by hunter build at equal weapon DPS, then add a speed weight where the measurements support it.
 
 ## 한국어 안내
 

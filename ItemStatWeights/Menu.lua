@@ -57,9 +57,15 @@ local menus = {
     WARRIOR = {{"arms", "무기", "Arms"}, {"fury", "분노", "Fury"}, {"prot_warrior", "방어", "Protection"}},
 }
 
+local tooltipDefaults = {color = "gold", position = "inline", precision = 0}
+
 function addon.GetSettings()
     if type(ItemStatWeightsCharacter) ~= "table" then ItemStatWeightsCharacter = {} end
-    return ItemStatWeightsCharacter
+    local saved = ItemStatWeightsCharacter
+    for key, value in pairs(tooltipDefaults) do
+        if saved[key] == nil then saved[key] = value end
+    end
+    return saved
 end
 
 local function selection()
@@ -429,7 +435,7 @@ local function openSettings()
         panel.TitleText:SetText("Item Stat Weights")
         tinsert(UISpecialFrames, panel:GetName())
         local groups = {
-            {"color", tr("글자 색", "Text color"), {"white", tr("흰색", "White")}, {"gold", tr("노란색", "Yellow")}},
+            {"color", tr("글자 색", "Text color"), {"gold", tr("노란색", "Yellow")}, {"white", tr("흰색", "White")}},
             {"position", tr("툴팁 위치", "Tooltip position"), {"inline", tr("기존 위치", "Inline")}, {"bottom", tr("맨 아래", "Bottom")}},
             {"precision", tr("소수점 자리", "Decimal places"), {0, tr("정수", "Integer")},
                 {1, tr("첫째 자리", "1 decimal")}, {2, tr("둘째 자리", "2 decimals")}},

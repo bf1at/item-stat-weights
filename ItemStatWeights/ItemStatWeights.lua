@@ -79,12 +79,44 @@ local function statWeight(key, ep, equip)
     return stat and ep[stat] or 0
 end
 
+local speedLabel = type(ITEM_SPEED) == "string" and ITEM_SPEED:match("^([^%%]+)")
+speedLabel = speedLabel and speedLabel:match("^%s*(.-)%s*$")
+local localizedSpeed = GetLocale() == "koKR" and "속도" or "Speed"
+
+local function speedOnLine(text)
+    if not readable(text) or type(text) ~= "string" then return end
+    local clean = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
+    local label = speedLabel
+    if not label or label == "" or clean:sub(1, #label) ~= label then label = localizedSpeed end
+    if clean:sub(1, #label) ~= label then return end
+    local amount = clean:sub(#label + 1):match("^%s*:?%s*(%d+[.,]%d+)%s*$")
+    if amount then return tonumber((amount:gsub(",", "."))) end
+end
+
+local function weaponSpeed(link)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return end
+    local data = C_TooltipInfo.GetHyperlink(link)
+    if not readable(data) or type(data) ~= "table" then return end
+    local lines = data.lines
+    if not readable(lines) or type(lines) ~= "table" then return end
+    for _, line in ipairs(lines) do
+        if readable(line) and type(line) == "table" then
+            local speed = speedOnLine(line.rightText) or speedOnLine(line.leftText)
+            if speed then return speed end
+        end
+    end
+end
+
 local function itemData(link)
     local _, _, _, equip = C_Item.GetItemInfoInstant(link)
     if not readable(equip) or not slots[equip] then return end
     local stats = C_Item.GetItemStats(link)
     if not readable(stats) or type(stats) ~= "table" then return end
-    return {stats = stats, equip = equip}
+    local speed
+    if melee[equip] or ranged[equip] or equip == "INVTYPE_WEAPONOFFHAND" then
+        speed = weaponSpeed(link)
+    end
+    return {stats = stats, equip = equip, speed = speed}
 end
 
 local hitKey = "ITEM_MOD_HIT_RATING_SHORT"
@@ -144,6 +176,17 @@ local function itemScore(item, ep, caps, first, second)
     for key, amount in pairs(item.stats) do
         if readable(amount) and type(amount) == "number" then
             total = total + amount * statWeight(key, ep, item.equip)
+        end
+    end
+    if item.speed then
+        -- Speed weights are per second of base swing time. Center them so the
+        -- weapon's entire swing timer does not count as a bonus from zero.
+        if melee[item.equip] then
+            total = total + (item.speed - 3.0) * (ep.PseudoStatMainHandSpeed or 0)
+        elseif item.equip == "INVTYPE_WEAPONOFFHAND" then
+            total = total + (item.speed - 1.8) * (ep.PseudoStatOffHandSpeed or 0)
+        elseif ranged[item.equip] then
+            total = total + (item.speed - 2.8) * (ep.PseudoStatRangedSpeed or 0)
         end
     end
     return total + (caps and capAdjustment(item, ep, caps, first, second) or 0)
