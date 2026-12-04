@@ -1,6 +1,6 @@
 # Item Stat Weights
 
-Item Stat Weights adds a compact item score to gear tooltips in **World of Warcraft: Forever**. Choose the build you want to gear for and compare upgrades even while playing another specialization. The addon runs independently of Polestar.
+Item Stat Weights adds a compact item score to gear tooltips in **World of Warcraft: Forever**. Choose the build you want to gear for and compare upgrades even while playing another specialization.
 
 ![An item tooltip with the Stat Weights score and a green upgrade difference](docs/item-tooltip.png)
 
