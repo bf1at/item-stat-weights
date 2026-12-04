@@ -72,7 +72,7 @@ local function selection()
         key = class == "PALADIN" and "retribution" or menus[class][1][1]
     end
     local minutes = saved.minutes
-    if minutes ~= 2 and minutes ~= 3 then minutes = 1 end
+    if minutes ~= 1 and minutes ~= 2 and minutes ~= 3 then minutes = 3 end
     local mode
     if tanks[key] then mode = tankModeLabels[saved.tankMode] and saved.tankMode or "threat" end
     return class, key, minutes, saved.bosses == 3 and 3 or 1, mode
@@ -162,12 +162,11 @@ local function missingPhysicalHitWeight(ep, build)
     return 0
 end
 
-local function applyCapWeights(ep, build, hit, expertise)
+local function applyCapWeights(ep, build, hit, expertise, physicalWeight)
     local adjusted = {}
     for stat, weight in pairs(ep) do adjusted[stat] = weight end
     local band = hitBand(build, hit)
     local capped = band[3] or (hit == "full" and {true, true, true} or {})
-    local physicalWeight = missingPhysicalHitWeight(ep, build)
     local spellOnly = hitTypes[build] == "hybrid" and physicalWeight > 0
     do
         local total, remaining = 0, 0
@@ -201,9 +200,8 @@ local function applyCapWeights(ep, build, hit, expertise)
     return adjusted
 end
 
-local function capContext(ep, build)
+local function capContext(ep, build, physicalWeight)
     local kind = hitTypes[build] or "spell"
-    local physicalWeight = missingPhysicalHitWeight(ep, build)
     local spellOnly = kind == "hybrid" and physicalWeight > 0
     local channels = {
         {key = "ITEM_MOD_HIT_MELEE_RATING_SHORT", cap = kind == "dual" and 27 or 8},
@@ -257,8 +255,15 @@ function addon.GetWeights()
     end
     if not profile then return end
     local hit, expertise = activeCaps(saved, key)
-    local weights = applyCapWeights(profile.ep, key, hit, expertise)
-    return weights, saved.autoCaps and capContext(profile.ep, key)
+    local ep = profile.ep
+    local physicalWeight = missingPhysicalHitWeight(ep, key)
+    if key == "retribution_classic" and faction == "horde" and bosses == 1 and minutes == 3 then
+        -- The 7% to 8% trial measured 29.6 Strength per percentage point.
+        -- Keep the published spell contribution and replace the physical estimate.
+        physicalWeight = 2.96 - ep.StatHitRating
+    end
+    local weights = applyCapWeights(ep, key, hit, expertise, physicalWeight)
+    return weights, saved.autoCaps and capContext(ep, key, physicalWeight)
 end
 
 local function activeLabel()
@@ -680,6 +685,70 @@ local function stopDragging(self)
     self:UnlockHighlight()
 end
 
+local function showFirstRun()
+    local saved = addon.GetSettings()
+    if saved.firstRunComplete or saved.build or saved.custom then return end
+    local _, class = UnitClass("player")
+    local choices = menus[class]
+    if not choices then return end
+
+    local panel = CreateFrame("Frame", "ItemStatWeightsFirstRun", UIParent, "BasicFrameTemplateWithInset")
+    panel:SetSize(560, 288)
+    panel:SetPoint("CENTER")
+    panel:SetFrameStrata("DIALOG")
+    panel:EnableMouse(true)
+    panel.TitleText:SetText("Item Stat Weights")
+    tinsert(UISpecialFrames, panel:GetName())
+
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOP", 0, -40)
+    title:SetText(tr("가중치를 표시할 특성을 선택하세요", "Choose the specialization to score gear for"))
+    local description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    description:SetPoint("TOP", title, "BOTTOM", 0, -10)
+    description:SetWidth(508)
+    description:SetText(tr("단일 보스 · 3분 가중치로 시작합니다. /isw 또는 미니맵 우클릭 메뉴에서 바꿀 수 있습니다.",
+        "Starts with Single Boss · 3 Minutes. Change the profile later with /isw or the minimap right-click menu."))
+
+    local cardWidth = 120
+    local gap = 10
+    local rowWidth = #choices * cardWidth + (#choices - 1) * gap
+    for index, spec in ipairs(choices) do
+        local key = spec[1]
+        local card = CreateFrame("Button", nil, panel, "BackdropTemplate")
+        card:SetSize(cardWidth, 68)
+        card:SetPoint("TOPLEFT", (560 - rowWidth) / 2 + (index - 1) * (cardWidth + gap), -112)
+        card:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = {left = 3, right = 3, top = 3, bottom = 3},
+        })
+        card:SetBackdropColor(0.13, 0.14, 0.17, 1)
+        card:SetBackdropBorderColor(0.68, 0.52, 0.26, 1)
+        card:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
+        local name = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        name:SetPoint("CENTER")
+        name:SetWidth(cardWidth - 14)
+        name:SetText(spec[korean and 2 or 3])
+        card:SetScript("OnClick", function()
+            saved.build, saved.bosses, saved.minutes = key, 1, 3
+            saved.firstRunComplete = true
+            panel:Hide()
+            if settingsWindow and settingsWindow:IsShown() then settingsWindow.refresh() end
+        end)
+    end
+
+    local warningTitle = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    warningTitle:SetPoint("TOPLEFT", 26, -198)
+    warningTitle:SetText(tr("적중도 비교 주의", "Hit rating comparison"))
+    local warning = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    warning:SetPoint("TOPLEFT", warningTitle, "BOTTOMLEFT", 0, -7)
+    warning:SetWidth(508)
+    warning:SetJustifyH("LEFT")
+    warning:SetText(tr("적중도 캡 전후의 가중치는 아직 검증 중입니다. 두 장비의 적중도가 다르면 점수가 부정확할 수 있습니다. 적중도가 같거나 둘 다 없는 장비끼리 비교하세요. 향후 업데이트에서 구간별 검증을 추가할 예정입니다.",
+        "Hit weights before and after the cap are still being verified. Scores may be inaccurate when the items have different hit values. Compare items with equal hit or no hit on either item. More cap testing is planned for a future update."))
+    panel:Show()
+end
+
 local function updateDrag(self)
     if not IsMouseButtonDown("LeftButton") or self:GetParent() ~= Minimap then
         stopDragging(self)
@@ -707,6 +776,7 @@ button:SetScript("OnEvent", function(self)
     local angle = tonumber(addon.GetSettings().minimapAngle) or 225
     placeButton(self, angle)
     if addon.GetSettings().hideMinimap then self:Hide() end
+    showFirstRun()
 end)
 
 button:SetScript("OnEnter", function(self)
