@@ -4,6 +4,13 @@ Item Stat Weights adds a compact item score to gear tooltips in **World of Warcr
 
 ![An item tooltip with the Stat Weights score and a green upgrade difference](docs/item-tooltip.png)
 
+## Development status and comparison warnings
+
+Item Stat Weights is in active development.
+
+- **Hit rating:** We are still validating weights below and above hit caps. Upgrade scores can be inaccurate when items give different amounts of hit rating. For now, compare items with the same hit rating, including items that both give none.
+- **Weapons:** Please avoid using the addon to compare weapons for now. Some weapon weights are missing or applied to the wrong slot. This includes base weapon speed, main-hand versus off-hand DPS, and melee versus ranged weapon contributions.
+
 ## Install
 
 1. Download the repository with **Code → Download ZIP** and extract it.
@@ -58,6 +65,10 @@ The observed **7% to 8%** gain corresponds to about **29.6 Strength per +1 perce
 - Validate base ranged weapon speed by hunter build at equal weapon DPS, then add a speed weight where the measurements support it.
 
 ## 한국어 안내
+
+### 비교 시 주의사항
+
+Item Stat Weights는 계속 개발 중입니다. 적중 캡 전후 가중치를 검증하고 있으므로, 당분간 적중도가 같거나 둘 다 적중도가 없는 장비끼리 비교해 주세요. 무기 기본 공속, 주무기·보조무기 DPS, 근접·원거리 무기의 점수 반영에 미완성 항목이 있으므로 **현재는 이 애드온으로 무기를 비교하지 말아 주세요.**
 
 **`/isw`**로 설정을 열고 사용할 특성, 보스 수, 전투 시간을 선택할 수 있어요. 기본 가중치는 **SixtySim**의 포에버 60레벨 벤치마크를 사용합니다. **사용자 지정 가중치 추가**에서 이름과 가중치를 입력하면 나만의 프로필을 여러 개 만들어 쓸 수 있어요. 미니맵 버튼을 숨겨도 `/isw`는 계속 사용할 수 있습니다.
 
