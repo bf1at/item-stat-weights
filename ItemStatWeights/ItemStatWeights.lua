@@ -79,19 +79,74 @@ local function statWeight(key, ep, equip)
     return stat and ep[stat] or 0
 end
 
-local function itemScore(link)
+local function itemData(link)
     local _, _, _, equip = C_Item.GetItemInfoInstant(link)
     if not readable(equip) or not slots[equip] then return end
     local stats = C_Item.GetItemStats(link)
-    local ep = addon.GetWeights()
-    if not ep or not readable(stats) or type(stats) ~= "table" then return end
-    local total = 0
-    for key, amount in pairs(stats) do
-        if readable(amount) and type(amount) == "number" then
-            total = total + amount * statWeight(key, ep, equip)
+    if not readable(stats) or type(stats) ~= "table" then return end
+    return {stats = stats, equip = equip}
+end
+
+local hitKey = "ITEM_MOD_HIT_RATING_SHORT"
+local expertiseKey = "ITEM_MOD_EXPERTISE_RATING_SHORT"
+
+local function rating(item, key)
+    local amount = item and item.stats[key]
+    if readable(amount) and type(amount) == "number" then return amount end
+    return 0
+end
+
+local function usefulRating(current, removed, added, cap)
+    -- Forever uses 10 rating per percentage point for these stats.
+    return math.min(math.max(0, 10 * (cap - current) + removed), added)
+end
+
+local function capAdjustment(item, ep, caps, first, second)
+    local adjustment = 0
+    local shared = rating(item, hitKey)
+    local removedShared = rating(first, hitKey) + rating(second, hitKey)
+    local sharedAvailable = true
+    for _, channel in ipairs(caps.channels) do
+        if (channel.shared ~= 0 or (channel.special or 0) ~= 0) and not channel.current then sharedAvailable = false end
+    end
+    if sharedAvailable then adjustment = -shared * (ep.StatHitRating or 0) end
+    for _, channel in ipairs(caps.channels) do
+        local specific = rating(item, channel.key)
+        local added = shared + specific
+        if channel.current and added > 0 then
+            local removed = removedShared + rating(first, channel.key) + rating(second, channel.key)
+            local fraction = usefulRating(channel.current, removed, added, channel.cap) / added
+            local sharedWeight, specificWeight = channel.shared * fraction, channel.specific * fraction
+            if channel.special and channel.special > 0 then
+                local specialFraction = usefulRating(channel.current, removed, added, 8) / added
+                sharedWeight = sharedWeight + channel.special * specialFraction
+                specificWeight = specificWeight + channel.special * specialFraction
+            end
+            if sharedAvailable then adjustment = adjustment + shared * sharedWeight end
+            adjustment = adjustment + specific * (specificWeight - statWeight(channel.key, ep, item.equip))
         end
     end
-    return total, equip
+    local expertise = rating(item, expertiseKey)
+    if caps.currentExpertise and expertise > 0 then
+        local removed = rating(first, expertiseKey) + rating(second, expertiseKey)
+        local useful = usefulRating(caps.currentExpertise, removed, expertise, 6.5)
+        if caps.front then
+            useful = (useful + usefulRating(caps.currentExpertise, removed, expertise, 14)) / 2
+        end
+        adjustment = adjustment + useful * caps.expertise - expertise * (ep.StatExpertiseRating or 0)
+    end
+    return adjustment
+end
+
+local function itemScore(item, ep, caps, first, second)
+    if not item then return 0 end
+    local total = 0
+    for key, amount in pairs(item.stats) do
+        if readable(amount) and type(amount) == "number" then
+            total = total + amount * statWeight(key, ep, item.equip)
+        end
+    end
+    return total + (caps and capAdjustment(item, ep, caps, first, second) or 0)
 end
 
 local label = GetLocale() == "koKR" and "스탯 가중치" or "Stat Weights"
@@ -101,24 +156,49 @@ local function round(score)
     return math.floor(score + 0.5)
 end
 
-local function equippedScore(slot)
+local function equippedItem(slot)
     local link = GetInventoryItemLink("player", slot)
     if not readable(link) then return end
-    if not link then return 0 end
-    return itemScore(link)
+    if not link then return nil, true end
+    local item = itemData(link)
+    return item, item ~= nil, link
 end
 
-local function referenceScore(equip)
-    local candidates = slots[equip]
-    local score = equippedScore(candidates[1])
-    if score == nil then return end
-    if equip == "INVTYPE_2HWEAPON" or candidates[2] then
-        local second = equippedScore(candidates[2] or 17)
-        if second == nil then return end
-        if candidates[2] then return math.min(score, second) end
-        return score + second
+local function scoreForSlot(item, ep, caps, slot, offHand)
+    local first, available, firstLink = equippedItem(slot)
+    if not available then return end
+    local second
+    if offHand then
+        second, available = equippedItem(17)
+        if not available then return end
     end
-    return score
+    local total = itemScore(item, ep, caps, first, second)
+    local reference = itemScore(first, ep) + itemScore(second, ep)
+    if caps then
+        local ratings = {
+            [hitKey] = rating(first, hitKey) + rating(second, hitKey),
+            [expertiseKey] = rating(first, expertiseKey) + rating(second, expertiseKey),
+        }
+        for _, channel in ipairs(caps.channels) do
+            ratings[channel.key] = rating(first, channel.key) + rating(second, channel.key)
+        end
+        reference = reference + capAdjustment({stats = ratings}, ep, caps, first, second)
+    end
+    return total, reference, firstLink
+end
+
+local function comparisonScores(item, link, equipped, ep, caps)
+    local candidates = slots[item.equip]
+    local total, reference, firstLink = scoreForSlot(item, ep, caps, candidates[1], item.equip == "INVTYPE_2HWEAPON")
+    if candidates[2] then
+        local other, otherReference, secondLink = scoreForSlot(item, ep, caps, candidates[2])
+        if not total or not other then return end
+        local useSecond = equipped and link ~= firstLink and link == secondLink
+        if useSecond or (not equipped and other - otherReference > total - reference) then
+            return other, otherReference
+        end
+    end
+    return total, reference
 end
 
 local function isEquippedTooltip(tooltip)
@@ -133,8 +213,12 @@ local function isEquippedTooltip(tooltip)
 end
 
 local function show(tooltip, link)
-    local total, equip = itemScore(link)
-    if total == nil then return end
+    local item = itemData(link)
+    local ep, caps = addon.GetWeights()
+    if not item or not ep then return end
+    local equipped = isEquippedTooltip(tooltip)
+    local total, reference = comparisonScores(item, link, equipped, ep, caps)
+    total = total or itemScore(item, ep)
     local settings = addon.GetSettings()
     local precision = settings.precision
     if precision ~= 1 and precision ~= 2 then precision = 0 end
@@ -142,8 +226,7 @@ local function show(tooltip, link)
     local rounded = round(total * scale)
     local formatScore = "%+." .. precision .. "f"
     local text = label .. " " .. formatScore:format(rounded / scale)
-    if not isEquippedTooltip(tooltip) then
-        local reference = referenceScore(equip)
+    if not equipped then
         if reference ~= nil then
             local delta = rounded - round(reference * scale)
             local color = delta > 0 and "|cff00ff00" or delta < 0 and "|cffff4040" or "|cffffffff"

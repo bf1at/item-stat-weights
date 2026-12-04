@@ -1,7 +1,51 @@
 local _, addon = ...
 local korean = GetLocale() == "koKR"
+local function tr(ko, en)
+    return korean and ko or en
+end
+
+local tanks = {prot_paladin = true, prot_warrior = true, feral_bear = true}
+local tankModes = {
+    {"threat", tr("위협", "Threat")},
+    {"mitigation", tr("피해 경감", "Mitigation")},
+    {"balanced", tr("균형", "Balanced")},
+}
+local tankModeLabels = {}
+for _, mode in ipairs(tankModes) do tankModeLabels[mode[1]] = mode[2] end
+local hitStats = {"PseudoStatMeleeHitPercent", "PseudoStatRangedHitPercent", "PseudoStatSpellHitPercent"}
+local hitTypes = {
+    feral = "physical", feral_bear = "physical", beast_mastery = "ranged", marksmanship = "ranged", survival_weave = "physical",
+    prot_paladin = "hybrid", retribution = "hybrid", retribution_classic = "hybrid",
+    mutilate = "dual", combat_swords = "dual", subtlety = "dual", enhancement = "hybrid",
+    arms = "physical", fury = "dual", prot_warrior = "physical",
+}
+local hitBands = {
+    spell = {
+        {"under", tr("주문 적중 17% 미만", "Below 17% spell hit")},
+        {"full", tr("주문 적중 17% 이상", "17%+ spell hit")},
+    },
+    physical = {
+        {"under", tr("물리 적중 8% 미만", "Below 8% physical hit")},
+        {"full", tr("물리 적중 8% 이상", "8%+ physical hit")},
+    },
+    ranged = {
+        {"under", tr("원거리 적중 8% 미만", "Below 8% ranged hit")},
+        {"full", tr("원거리 적중 8% 이상", "8%+ ranged hit")},
+    },
+    hybrid = {
+        {"under", tr("물리 적중 8% 미만", "Below 8% physical hit")},
+        {"physical", tr("물리 8% 이상 · 주문 17% 미만", "8%+ physical, below 17% spell"), {true, true, false}},
+        {"full", tr("물리 8% 이상 · 주문 17% 이상", "8%+ physical and 17%+ spell")},
+    },
+    dual = {
+        {"under", tr("기술 적중 8% 미만", "Below 8% special attack hit")},
+        {"physical", tr("기술 8% 이상 · 쌍수 평타 27% 미만", "8%+ specials, below 27% dual-wield swings"), {false, true, true}},
+        {"full", tr("쌍수 평타 적중 27% 이상", "27%+ dual-wield swing hit")},
+    },
+}
 local menus = {
-    DRUID = {{"balance", "조화", "Balance"}, {"feral", "야성", "Feral"}, {"resto_druid", "회복", "Restoration"}},
+    DRUID = {{"balance", "조화", "Balance"}, {"feral", "야성", "Feral"},
+        {"feral_bear", "야성 탱커", "Feral Tank"}, {"resto_druid", "회복", "Restoration"}},
     HUNTER = {{"beast_mastery", "야수", "Beast Mastery"}, {"marksmanship", "사격", "Marksmanship"}, {"survival_weave", "생존", "Survival"}},
     MAGE = {{"arcane", "비전", "Arcane"}, {"fire", "화염", "Fire"}, {"frost", "냉기", "Frost"}},
     PALADIN = {{"holy", "신성", "Holy"}, {"prot_paladin", "보호", "Protection"},
@@ -23,35 +67,211 @@ local function selection()
     local builds = addon.weights[class]
     if not builds then return end
     local saved = addon.GetSettings()
-    local key = builds[saved.build] and saved.build or (class == "PALADIN" and "retribution" or menus[class][1][1])
-    local minutes = builds[key][saved.minutes] and saved.minutes or 1
-    return class, key, minutes, saved.bosses == 3 and 3 or 1
+    local key = saved.build
+    if not builds[key] and not (class == "DRUID" and key == "feral_bear") then
+        key = class == "PALADIN" and "retribution" or menus[class][1][1]
+    end
+    local minutes = saved.minutes
+    if minutes ~= 2 and minutes ~= 3 then minutes = 1 end
+    local mode
+    if tanks[key] then mode = tankModeLabels[saved.tankMode] and saved.tankMode or "threat" end
+    return class, key, minutes, saved.bosses == 3 and 3 or 1, mode
+end
+
+local function hitBand(build, savedValue)
+    local kind = hitTypes[build] or "spell"
+    if savedValue == "spell" then savedValue = kind == "dual" and "physical" or "full" end
+    if savedValue == "physical" and (kind == "physical" or kind == "ranged") then savedValue = "full" end
+    local bands = hitBands[kind]
+    for _, band in ipairs(bands) do
+        if band[1] == savedValue then return band end
+    end
+    return bands[1]
+end
+
+local function publicNumber(value)
+    return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
+end
+
+local function hitPercent(rating, getModifier)
+    if not (rating and GetCombatRatingBonus and getModifier) then return end
+    local bonus, modifier = GetCombatRatingBonus(rating), getModifier()
+    if publicNumber(bonus) and publicNumber(modifier) then return bonus + modifier end
+end
+
+local function automaticHitBand(build)
+    local kind = hitTypes[build] or "spell"
+    if kind == "spell" then
+        local spell = hitPercent(CR_HIT_SPELL, GetSpellHitModifier)
+        if spell then return spell >= 17 and "full" or "under" end
+        return
+    end
+
+    local rating = kind == "ranged" and CR_HIT_RANGED or CR_HIT_MELEE
+    local physical = hitPercent(rating, GetHitModifier)
+    if not physical then return end
+    if physical < 8 then return "under" end
+    if kind == "dual" then return physical >= 27 and "full" or "physical" end
+    if kind == "hybrid" then
+        local spell = hitPercent(CR_HIT_SPELL, GetSpellHitModifier)
+        if spell then return spell >= 17 and "full" or "physical" end
+        return
+    end
+    return "full"
+end
+
+local function expertisePercent(build)
+    if not GetExpertisePercent then return end
+    local mainHand, offHand = GetExpertisePercent()
+    if not publicNumber(mainHand) then return end
+    if hitTypes[build] == "dual" and publicNumber(offHand) and IsDualWielding and IsDualWielding() then
+        mainHand = math.min(mainHand, offHand)
+    end
+    return mainHand
+end
+
+local function automaticExpertiseBand(build)
+    local expertise = expertisePercent(build)
+    if not expertise then return end
+    if expertise < 6.5 then return "under" end
+    if tanks[build] and expertise >= 14 then return "full" end
+    return "dodge"
+end
+
+local function activeCaps(saved, build)
+    local caps = type(saved.capWeights) == "table" and saved.capWeights[build] or {}
+    local hit = saved.autoCaps and automaticHitBand(build)
+    local expertise = saved.autoCaps and automaticExpertiseBand(build)
+    return hitBand(build, hit or caps.hit)[1], expertise or caps.expertise or "under", hit, expertise
+end
+
+local function missingPhysicalHitWeight(ep, build)
+    local shared = ep.StatHitRating or 0
+    if shared <= 0 then return 0 end
+    local kind = hitTypes[build]
+    if kind == "dual" then
+        return math.max(0, (ep.PseudoStatMeleeHitPercent or 0) / 10)
+    end
+    local spell = (ep.PseudoStatSpellHitPercent or 0) / 10
+    if kind == "hybrid" and math.abs(spell - shared) < 0.00011 then
+        -- A shared weight matching the spell weight reports no separate
+        -- pre-cap physical gain. Estimate it from the available hit weights.
+        return math.max(shared, (ep.PseudoStatMeleeHitPercent or 0) / 10,
+            (ep.PseudoStatRangedHitPercent or 0) / 10)
+    end
+    return 0
+end
+
+local function applyCapWeights(ep, build, hit, expertise)
+    local adjusted = {}
+    for stat, weight in pairs(ep) do adjusted[stat] = weight end
+    local band = hitBand(build, hit)
+    local capped = band[3] or (hit == "full" and {true, true, true} or {})
+    local physicalWeight = missingPhysicalHitWeight(ep, build)
+    local spellOnly = hitTypes[build] == "hybrid" and physicalWeight > 0
+    do
+        local total, remaining = 0, 0
+        for index, stat in ipairs(hitStats) do
+            local weight = math.max(0, ep[stat] or 0)
+            if not spellOnly or index == 3 then
+                total = total + weight
+                if not capped[index] then remaining = remaining + weight end
+            end
+            if capped[index] then adjusted[stat] = 0 end
+        end
+        if ep.StatHitRating then
+            local share = total > 0 and remaining / total or (capped[3] and 0 or 1)
+            local weight = ep.StatHitRating * share
+            if hit == "under" then
+                weight = weight + physicalWeight
+                if hitTypes[build] == "dual" and physicalWeight > 0 then
+                    adjusted[hitStats[1]] = (adjusted[hitStats[1]] or 0) + physicalWeight * 10
+                end
+            end
+            adjusted.StatHitRating = weight
+        end
+    end
+    if ep.StatExpertiseRating then
+        if expertise == "full" then
+            adjusted.StatExpertiseRating = 0
+        elseif expertise == "dodge" then
+            adjusted.StatExpertiseRating = tanks[build] and ep.StatExpertiseRating / 2 or 0
+        end
+    end
+    return adjusted
+end
+
+local function capContext(ep, build)
+    local kind = hitTypes[build] or "spell"
+    local physicalWeight = missingPhysicalHitWeight(ep, build)
+    local spellOnly = kind == "hybrid" and physicalWeight > 0
+    local channels = {
+        {key = "ITEM_MOD_HIT_MELEE_RATING_SHORT", cap = kind == "dual" and 27 or 8},
+        {key = "ITEM_MOD_HIT_RANGED_RATING_SHORT", cap = 8},
+        {key = "ITEM_MOD_HIT_SPELL_RATING_SHORT", cap = 17},
+    }
+    local modifiers = {GetHitModifier, GetHitModifier, GetSpellHitModifier}
+    local ratings = {CR_HIT_MELEE, CR_HIT_RANGED, CR_HIT_SPELL}
+    local total = 0
+    for index, stat in ipairs(hitStats) do
+        local channel = channels[index]
+        channel.specific = (ep[stat] or 0) / 10
+        channel.share = math.max(0, channel.specific)
+        if spellOnly and index ~= 3 then channel.share = 0 end
+        total = total + channel.share
+    end
+    if total == 0 and ep.StatHitRating then
+        local index = kind == "spell" and 3 or kind == "ranged" and 2 or 1
+        channels[index].share, total = 1, 1
+    end
+    for index, channel in ipairs(channels) do
+        channel.shared = total > 0 and (ep.StatHitRating or 0) * channel.share / total or 0
+        if index == 1 then
+            if spellOnly then channel.shared = physicalWeight end
+            if kind == "dual" then channel.special = physicalWeight end
+        end
+        if channel.shared ~= 0 or channel.specific ~= 0 then
+            channel.current = hitPercent(ratings[index], modifiers[index])
+        end
+    end
+    return {
+        channels = channels,
+        expertise = ep.StatExpertiseRating,
+        currentExpertise = ep.StatExpertiseRating and expertisePercent(build),
+        front = tanks[build],
+    }
 end
 
 function addon.GetWeights()
     local saved = addon.GetSettings()
     local custom = type(saved.customProfiles) == "table" and saved.customProfiles[saved.custom]
     if type(custom) == "table" then return custom end
-    local class, key, minutes, bosses = selection()
+    local class, key, minutes, bosses, mode = selection()
     local faction = UnitFactionGroup("player") == "Horde" and "horde" or "alliance"
-    local weights = bosses == 3 and addon.cleaveWeights or addon.weights
-    local profile = class and weights[class][key][minutes][faction]
-    return profile and profile.ep
-end
-
-local function tr(ko, en)
-    return korean and ko or en
+    local profile
+    if mode and (mode ~= "threat" or key == "feral_bear") then
+        profile = addon.tankWeights[key][mode][bosses][minutes][faction]
+    elseif class then
+        local weights = bosses == 3 and addon.cleaveWeights or addon.weights
+        profile = weights[class][key][minutes][faction]
+    end
+    if not profile then return end
+    local hit, expertise = activeCaps(saved, key)
+    local weights = applyCapWeights(profile.ep, key, hit, expertise)
+    return weights, saved.autoCaps and capContext(profile.ep, key)
 end
 
 local function activeLabel()
     local saved = addon.GetSettings()
     if saved.custom and saved.customProfiles and saved.customProfiles[saved.custom] then return saved.custom end
-    local class, key, minutes, bosses = selection()
+    local class, key, minutes, bosses, mode = selection()
     if not class then return end
     local fight = bosses == 1 and tr("단일 보스", "Single boss") or tr("보스 3마리", "3 bosses")
     for _, spec in ipairs(menus[class]) do
         if spec[1] == key then
-            return spec[korean and 2 or 3] .. " · " .. fight .. " · " .. minutes .. tr("분", " min")
+            local name = spec[korean and 2 or 3]
+            if mode then name = name .. " · " .. tankModeLabels[mode] end
+            return name .. " · " .. fight .. " · " .. minutes .. tr("분", " min")
         end
     end
 end
@@ -198,7 +418,7 @@ StaticPopupDialogs.ITEM_STAT_WEIGHTS_DELETE_PROFILE = {
 local function openSettings()
     if not settingsWindow then
         local panel = CreateFrame("Frame", "ItemStatWeightsSettings", UIParent, "BasicFrameTemplateWithInset")
-        panel:SetSize(380, 350)
+        panel:SetSize(380, 380)
         panel:SetPoint("CENTER")
         panel:SetFrameStrata("DIALOG")
         panel.TitleText:SetText("Item Stat Weights")
@@ -227,12 +447,21 @@ local function openSettings()
         local minimapLabel = minimap:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         minimapLabel:SetPoint("LEFT", minimap, "RIGHT", 1, 0)
         minimapLabel:SetText(tr("미니맵 버튼 표시", "Show minimap button"))
+        local automatic = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+        automatic:SetPoint("BOTTOMLEFT", minimap, "TOPLEFT", 0, 0)
+        local automaticLabel = automatic:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        automaticLabel:SetPoint("LEFT", automatic, "RIGHT", 1, 0)
+        automaticLabel:SetText(tr("현재 스탯으로 적중·숙련 구간 자동 선택", "Automatically select hit and expertise bands"))
+        automatic:SetScript("OnClick", function(self)
+            addon.GetSettings().autoCaps = self:GetChecked()
+        end)
         local function refresh()
             local saved = addon.GetSettings()
             local active = activeLabel()
             profile:SetText(active and (tr("프로필: ", "Profile: ") .. active)
                 or tr("가중치 프로필 선택", "Choose weight profile"))
             minimap:SetChecked(not saved.hideMinimap)
+            automatic:SetChecked(saved.autoCaps == true)
             delete:SetEnabled(saved.custom ~= nil and type(saved.customProfiles) == "table"
                 and saved.customProfiles[saved.custom] ~= nil)
             for _, control in ipairs(buttons) do
@@ -280,8 +509,43 @@ local function openSettings()
     settingsWindow:Show()
 end
 
+local function preferLeftMenus(root, owner)
+    if not (root.AddMenuAcquiredCallback and root.AddMenuReleasedCallback) then return end
+    local pending = {}
+    local first = true
+    root:AddMenuAcquiredCallback(function(menu)
+        local isRoot = first
+        first = false
+        -- Blizzard anchors and lays out the menu after invoking the acquired callback.
+        pending[menu] = C_Timer.NewTimer(0, function()
+            pending[menu] = nil
+            if not menu:IsShown() then return end
+            local _, row = menu:GetPoint()
+            if isRoot then row = owner end
+            local left = row and row:GetLeft()
+            local top = menu:GetTop()
+            if not left or not top then return end
+
+            local scale = menu:GetEffectiveScale()
+            local screenScale = UIParent:GetEffectiveScale()
+            local screenLeft = UIParent:GetLeft() * screenScale / scale
+            local screenBottom = UIParent:GetBottom() * screenScale / scale
+            local targetLeft = left * row:GetEffectiveScale() / scale - menu:GetWidth() - 4
+            if targetLeft < screenLeft then return end
+            menu:ClearAllPoints()
+            menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", targetLeft - screenLeft, top - screenBottom)
+        end)
+    end)
+    root:AddMenuReleasedCallback(function(menu)
+        if pending[menu] then
+            pending[menu]:Cancel()
+            pending[menu] = nil
+        end
+    end)
+end
+
 openMenu = function(owner, includeSettings)
-    local class, activeKey, activeMinutes, activeBosses = selection()
+    local class, activeKey, activeMinutes, activeBosses, activeMode = selection()
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     local saved = addon.GetSettings()
     local function refresh()
@@ -289,26 +553,37 @@ openMenu = function(owner, includeSettings)
         if settingsWindow and settingsWindow:IsShown() then settingsWindow.refresh() end
     end
     MenuUtil.CreateContextMenu(owner, function(_, root)
+        if owner == button then preferLeftMenus(root, owner) end
         root:CreateTitle("Item Stat Weights")
-        local function addChoice(parent, text, key, bosses, minutes)
+        local function addChoice(parent, text, key, bosses, minutes, mode)
             parent:CreateRadio(text, function()
-                return not saved.custom and activeKey == key and activeBosses == bosses and activeMinutes == minutes
+                return not saved.custom and activeKey == key and activeBosses == bosses
+                    and activeMinutes == minutes and activeMode == mode
             end, function()
                 saved.custom = nil
                 saved.build, saved.bosses, saved.minutes = key, bosses, minutes
+                saved.tankMode = mode
                 refresh()
             end)
         end
-        for _, spec in ipairs(menus[class] or {}) do
-            local key = spec[1]
-            local text = spec[korean and 2 or 3]
-            local submenu = root:CreateButton(text)
+        local function addFights(parent, key, mode)
             for _, bosses in ipairs({1, 3}) do
-                local fight = submenu:CreateButton(bosses == 1 and tr("단일 보스", "Single boss") or tr("보스 3마리", "3 bosses"))
+                local fight = parent:CreateButton(bosses == 1 and tr("단일 보스", "Single boss") or tr("보스 3마리", "3 bosses"))
                 for minutes = 1, 3 do
                     local duration = minutes .. tr("분", " min")
-                    addChoice(fight, duration, key, bosses, minutes)
+                    addChoice(fight, duration, key, bosses, minutes, mode)
                 end
+            end
+        end
+        for _, spec in ipairs(menus[class] or {}) do
+            local key = spec[1]
+            local submenu = root:CreateButton(spec[korean and 2 or 3])
+            if tanks[key] then
+                for _, mode in ipairs(tankModes) do
+                    addFights(submenu:CreateButton(mode[2]), key, mode[1])
+                end
+            else
+                addFights(submenu, key)
             end
         end
         local names = {}
@@ -320,6 +595,41 @@ openMenu = function(owner, includeSettings)
                 saved.custom = key
                 refresh()
             end)
+        end
+        if activeKey and not saved.custom then
+            root:CreateDivider()
+            local hit, expertise, autoHit, autoExpertise = activeCaps(saved, activeKey)
+            local function capMenu(title, key, choices, selected, automatic)
+                if automatic then title = title .. tr(" (자동)", " (Auto)") end
+                local submenu = root:CreateButton(title)
+                for _, choice in ipairs(choices) do
+                    local value, label = choice[1], choice[2]
+                    if automatic then
+                        if value == selected then submenu:CreateTitle(label) end
+                    else
+                        submenu:CreateRadio(label, function() return selected == value end, function()
+                            if type(saved.capWeights) ~= "table" then saved.capWeights = {} end
+                            local caps = saved.capWeights[activeKey] or {}
+                            caps[key] = value
+                            saved.capWeights[activeKey] = caps
+                            selected = value
+                            refresh()
+                        end)
+                    end
+                end
+            end
+
+            capMenu(tr("적중", "Hit"), "hit", hitBands[hitTypes[activeKey] or "spell"], hit, autoHit)
+
+            local expertiseChoices = {
+                {"under", tr("회피 감소 6.5% 미만", "Below 6.5% dodge reduction")},
+                {"dodge", tr("회피 감소 6.5% 이상", "6.5%+ dodge reduction")},
+            }
+            if tanks[activeKey] then
+                expertiseChoices[2][2] = tr("6.5% 이상 · 14% 미만", "6.5% to below 14%")
+                expertiseChoices[3] = {"full", tr("무기 막기 감소 14% 이상", "14%+ parry reduction")}
+            end
+            capMenu(tr("숙련", "Expertise"), "expertise", expertiseChoices, expertise, autoExpertise)
         end
         if includeSettings then
             root:CreateDivider()

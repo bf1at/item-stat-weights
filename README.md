@@ -16,6 +16,9 @@ Item Stat Weights adds a compact item score to gear tooltips in **World of Warcr
 - Built-in profiles cover the nine Forever classes, with **one boss or three bosses** and **1, 2, or 3 minutes**. Paladins can choose Retribution or Classic Retribution. The selected profile stays active when you change talents.
 - Settings let you choose white or yellow score text, inline or bottom placement, and zero, one, or two decimal places. You can hide the minimap button and still use `/isw`. **Shift + left-drag** moves the button around the minimap when it is on the map itself.
 
+- Protection Paladin, Protection Warrior, and Feral Tank also let you choose **Threat**, **Mitigation**, or **Balanced** before picking the fight. These modes use SixtySim's corresponding tank benchmarks.
+- The minimap menu prefers opening submenus to the left where there is room.
+
 ## Add your own weights
 
 Open **`/isw` → Add custom weights**, name the profile, enter weights per stat point, and select **Save and use**. Blank fields count as zero. You can save multiple profiles. Each one appears directly in the profile menu without a boss count or duration. Select a custom profile and click **Delete selected** to remove it. Profiles and settings are saved per character.
@@ -26,8 +29,31 @@ Open **`/isw` → Add custom weights**, name the profile, enter weights per stat
 
 The bundled presets use [SixtySim's WoW Forever level 60 guides](https://sixtysim.com/guides/) and their pre-raid benchmarks published on November 28, 2026. The addon uses the matching Alliance or Horde table. Read the [SixtySim methodology](https://sixtysim.com/method/) for the assumptions behind the benchmarks. This project is independent of SixtySim and Blizzard.
 
-Scores are weighted sums of item stats available to the addon. The colored number in parentheses compares the item with equipped gear. For rings and trinkets, it uses the lower-scoring equipped slot. Scores do not simulate procs, on-use abilities, set bonuses, or the rest of your loadout. Compare scores using the same profile.
+Scores are weighted sums of item stats available to the addon. The colored number in parentheses compares the item with equipped gear. For rings and trinkets, it shows the better of the two possible swaps. Scores do not simulate procs, on-use abilities, set bonuses, or the rest of your loadout. Compare scores using the same profile.
+
+## Hit and expertise caps
+
+Pick your hit and expertise bands from the profile menu. The first band is the default. In `/isw`, enable **Automatically select hit and expertise bands** to use the current character sheet. Auto mode scores each item against the gear outside its replacement slot, so only the part of the item's rating that fits below a cap gets the corresponding weight. The tooltip total and comparison use the same slot baseline. Auto mode reads the currently active character stats even if you selected another build's weights.
+
+### Validation status
+
+The bundled SixtySim tables describe marginal stat gains at each benchmark's gear and talents. Where a benchmark lacks a separate pre-cap hit value, the addon uses estimates from its available weights. Expertise uses the benchmark's weight and a two-stage approximation for tanks attacking from the front. Results have yet to be checked across every class, build, and encounter.
+
+One spot check used [SixtySim's Horde Classic Retribution setup](https://sixtysim.com/build/retribution_classic/?mode=edit&fight=bench3), one boss for three minutes, with 10,000 iterations per condition:
+
+| Condition | DPS |
+| --- | ---: |
+| 7% hit | 956.6 |
+| 7% hit and +10 Strength | 961.6 |
+| 8% hit | 971.4 |
+| 9% hit | 973.2 |
+
+The observed **7% to 8%** gain corresponds to about **29.6 Strength per +1 percentage point of hit**, compared with the addon's current estimate of **6.11** for this profile. The **8% to 9%** gain corresponds to about **3.6 Strength**, close to SixtySim's **3.05** given the trial's noise. These measurements are documented here and the addon still uses the existing approximations.
 
 ## 한국어 안내
 
 **`/isw`**로 설정을 열고 사용할 특성, 보스 수, 전투 시간을 선택할 수 있어요. 기본 가중치는 **SixtySim**의 포에버 60레벨 벤치마크를 사용합니다. **사용자 지정 가중치 추가**에서 이름과 가중치를 입력하면 나만의 프로필을 여러 개 만들어 쓸 수 있어요. 미니맵 버튼을 숨겨도 `/isw`는 계속 사용할 수 있습니다.
+
+**적중·숙련**은 특성별로 구간을 고를 수 있습니다. 설정에서 자동 선택을 켜면 현재 캐릭터 능력치를 기준으로 장비 교체 시 캡을 넘는 부분을 나눠 계산합니다. 보호 성기사, 보호 전사, 야성 탱커는 **위협 / 피해 경감 / 균형**도 선택할 수 있습니다.
+
+현재 캡 보정에는 추정값이 포함됩니다. 호드 클래식 징벌 단일 보스 3분 테스트에서 적중 7→8%는 힘 약 29.6점에 해당했고, 현재 애드온 추정값은 6.11점입니다. 8→9% 결과는 SixtySim 원본과 비슷했으며, 다른 특성과 숙련 구간은 추가 검증이 필요합니다.
